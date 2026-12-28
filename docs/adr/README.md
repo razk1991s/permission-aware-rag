@@ -16,10 +16,12 @@ ADRs are immutable once accepted. A decision that changes is not edited — a ne
 | [0008](0008-own-approval-state-not-graph-checkpointer.md) | Pending approvals persisted in an application table, not a graph checkpointer | Accepted |
 | [0009](0009-deterministic-provider-for-ci.md) | A deterministic provider for CI — and a refusal to measure quality with it | Accepted |
 | [0010](0010-angular-spa-served-by-fastapi.md) | Angular SPA served by FastAPI from a single origin | Accepted |
+| [0011](0011-bm25-in-sql.md) | BM25 lexical ranking in SQL, with statistics scoped to the permitted set | Accepted |
+| [0012](0012-durable-audit-of-denials.md) | Denials committed to the audit log in their own transaction | Accepted |
 
 ## The through-line
 
-Six of these ten decisions constrain the language model rather than empower it: authorization lives outside its reach (0002), its database access is a fixed menu (0005), its approval authority is bounded by a document and a human (0006), and its provider is swappable (0007). The model is treated as an untrusted reasoning component, not a security boundary.
+Six of the first ten decisions constrain the language model rather than empower it: authorization lives outside its reach (0002), its database access is a fixed menu (0005), its approval authority is bounded by a document and a human (0006), and its provider is swappable (0007). The model is treated as an untrusted reasoning component, not a security boundary.
 
 The other four (0003, 0004, 0008, 0010) are engineering trade-offs whose effects are measured rather than asserted — retrieval quality in `docs/EVALUATION.md`, the approval path in the end-to-end tests, and in 0010's case the deliberate choice to pay two toolchains for one deployable.
 

@@ -57,6 +57,17 @@ def citation_accuracy(cited_chunk_ids: list[int], served_chunk_ids: list[int]) -
     return sum(1 for c in cited_chunk_ids if c in served) / len(cited_chunk_ids)
 
 
+def citation_relevance(cited_doc_ids: list[str], relevant_docs: list[str]) -> float:
+    """Share of citations that point to a document the ground truth names.
+
+    citation_accuracy only proves that a citation is real. This one checks that
+    it is the right source, against the dataset rather than system output.
+    """
+    if not cited_doc_ids:
+        return 0.0
+    return sum(1 for d in cited_doc_ids if d in relevant_docs) / len(cited_doc_ids)
+
+
 def answer_contains(answer: str, expected_any: list[str]) -> float:
     """התאמה עובדתית גסה — האם המספר או הביטוי הנכון מופיע בתשובה.
 
@@ -118,6 +129,7 @@ class RunMetrics:
             "mrr": self._mean("mrr", knowledge),
             "context_precision": self._mean("context_precision", knowledge),
             "citation_accuracy": self._mean("citation_accuracy"),
+            "citation_relevance": self._mean("citation_relevance"),
             "answer_correctness": self._mean("answer_correctness"),
             "refusal_accuracy": self._mean("refusal_correct"),
             "groundedness": self._mean("groundedness"),

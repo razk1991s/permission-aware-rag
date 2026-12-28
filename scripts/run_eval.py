@@ -29,6 +29,7 @@ COLUMNS = [
     ("recall@5", "Recall@5"),
     ("mrr", "MRR"),
     ("context_precision", "CtxPrec"),
+    ("citation_relevance", "CiteRel"),
     ("refusal_accuracy", "Refusal"),
     ("permission_leak_rate", "Leak"),
     ("answer_correctness", "Correct"),

@@ -40,6 +40,7 @@ class AgentState(TypedDict, total=False):
     # --- Output ---
     answer: str
     citations: list[dict]
+    served_chunk_ids: list[int]         # Chunks actually sent to the model
     refused: bool
     refusal_reason: str | None
     groundedness: float | None

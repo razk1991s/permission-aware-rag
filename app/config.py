@@ -55,6 +55,8 @@ class Settings(BaseSettings):
     retrieval_candidates: int = 30       # Candidates before reranking
     retrieval_top_k: int = 5             # Chunks sent to context
     rrf_k: int = 60                      # Constant from the original paper
+    bm25_k1: float = 1.2                 # Term-frequency saturation
+    bm25_b: float = 0.75                 # Document-length normalization
     hybrid_enabled: bool = True
     rerank_enabled: bool = True
     reranker_model: str = "BAAI/bge-reranker-v2-m3"

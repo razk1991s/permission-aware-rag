@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.config import settings
+from app.core.deps import audit, resolve_allowed_doc_ids
 from app.ingestion.embedder import embed_query
 from app.llm.gateway import LLMGateway, get_gateway
 from app.retrieval.rerank import rerank
@@ -139,6 +140,7 @@ async def retrieve(
     hybrid: bool | None = None,
     use_rerank: bool | None = None,
     include_superseded: bool = False,
+    audit_access: bool = True,
 ) -> RetrievalResult:
     gateway = gateway or get_gateway()
     hybrid = settings.hybrid_enabled if hybrid is None else hybrid
@@ -193,6 +195,21 @@ async def retrieve(
     outcome = rerank(question, fused, top_k=top_k, enabled=use_rerank)
     timings["rerank"] = int((time.perf_counter() - t0) * 1000)
 
+    # --- 5. Audit the permission decision: the scope applied and what it returned ---
+    allowed = await resolve_allowed_doc_ids(conn, user_id)
+    if audit_access:
+        await audit(
+            conn,
+            actor_id=user_id,
+            action="retrieve",
+            outcome="allowed",
+            detail={
+                "allowed_documents": len(allowed),
+                "domain": effective_domain,
+                "returned_docs": sorted({c.doc_id for c in outcome.candidates}),
+            },
+        )
+
     return RetrievalResult(
         question=question,
         understanding=u,
@@ -200,6 +217,7 @@ async def retrieve(
         all_candidates=fused,
         rerank_model=outcome.model,
         stage_latencies=timings,
+        allowed_documents=len(allowed),
     )
 
 

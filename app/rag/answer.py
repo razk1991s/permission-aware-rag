@@ -200,8 +200,24 @@ async def generate_answer(
                 hallucination = score < settings.min_groundedness
                 if hallucination and attempt < settings.max_answer_retries:
                     attempt += 1
-                    last_reason = f"Low groundedness ({score:.2f}): {unsupported[:2]}"
+                    log.warning("low groundedness (%.2f), retrying: %s", score, unsupported[:2])
                     continue
+                if hallucination:
+                    # Still unsupported after the retry: refuse, never show it.
+                    return Answer(
+                        text=REFUSAL_TEXT,
+                        refused=True,
+                        refusal_reason=(
+                            f"Groundedness {score:.2f} is below {settings.min_groundedness}"
+                        ),
+                        groundedness=score,
+                        hallucination_flag=True,
+                        served_chunk_ids=[c.chunk_id for c in context],
+                        stage_latencies=timings,
+                        injection_detected=guard.triggered,
+                        retries=attempt,
+                        stop_reason="low_groundedness",
+                    )
 
         if not citations and not egress.cited:
             # An answer without citations cannot be verified.

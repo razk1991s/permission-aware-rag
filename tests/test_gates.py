@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from app.evaluation.gates import GATES, evaluate_gates, gates_failed
+from app.evaluation.metrics import citation_relevance
 
 
 def _result(results, metric):
@@ -65,3 +66,8 @@ def test_a_missing_metric_is_skipped_rather_than_failed():
     results = evaluate_gates({})
     assert gates_failed(results) == []
     assert all(r.value is None for r in results)
+
+
+def test_citation_relevance_uses_ground_truth():
+    assert citation_relevance(["FIN-001", "PUB-001"], ["FIN-001"]) == 0.5
+    assert citation_relevance([], ["FIN-001"]) == 0.0

@@ -28,7 +28,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.agent.query_catalog import get_spec, validate_params  # noqa: E402
+from app.agent.tools import ToolContext, query_database  # noqa: E402
+from app.core.deps import CurrentUser, load_user  # noqa: E402
 from app.core.security import decode_access_token  # noqa: E402
 from app.db import dispose_engine, get_engine  # noqa: E402
 from app.retrieval.pipeline import retrieve  # noqa: E402
@@ -40,7 +41,7 @@ class NotAuthenticated(RuntimeError):
     pass
 
 
-def identity_from_env() -> tuple[int, set[str]]:
+def identity_from_env() -> int:
     """הזהות מגיעה מהטוקן בלבד — לא מפרמטר של כלי ולא ממשתנה חופשי."""
     token = os.getenv("MCP_TOKEN")
     if not token:
@@ -48,7 +49,15 @@ def identity_from_env() -> tuple[int, set[str]]:
             "לא הוגדר MCP_TOKEN. הפק טוקן דרך POST /api/auth/login והגדר אותו בסביבה."
         )
     payload = decode_access_token(token)
-    return int(payload["sub"]), set(payload.get("roles") or [])
+    return int(payload["sub"])
+
+
+async def current_user(conn) -> CurrentUser:
+    """Roles come from the database, as in the API, so a revoked role stops working at once."""
+    user = await load_user(conn, identity_from_env())
+    if user is None:
+        raise NotAuthenticated("User is inactive")
+    return user
 
 
 def build_server():
@@ -63,11 +72,11 @@ def build_server():
         מחזיר קטעים רלוונטיים עם ציטוט מקור. ההרשאות נגזרות מהטוקן של
         המתחבר — לא ניתן לבקש מסמכים שאינם מורשים.
         """
-        user_id, _roles = identity_from_env()
         async with get_engine().begin() as conn:
+            user = await current_user(conn)
             result = await retrieve(
                 conn,
-                user_id=user_id,
+                user_id=user.id,
                 question=query,
                 domain=domain,
                 top_k=min(max(top_k, 1), 10),
@@ -94,36 +103,30 @@ def build_server():
         אינו מקבל SQL. השאילתות הזמינות: open_refunds_older_than,
         count_open_refunds_older_than, refund_status_by_id, refunds_by_status.
         """
-        user_id, roles = identity_from_env()
-        spec = get_spec(query_name)
-        if not roles.intersection(spec.required_roles):
-            return {"status": "blocked", "message": f"אין הרשאה להריץ {query_name}"}
-        bound = validate_params(spec, params or {})
-
-        from sqlalchemy import text
-
         async with get_engine().begin() as conn:
-            rows = (await conn.execute(text(spec.sql), bound)).all()
-        data = []
-        for r in rows:
-            row = dict(r._mapping)
-            for k, v in list(row.items()):
-                if hasattr(v, "isoformat"):
-                    row[k] = v.isoformat()
-                elif hasattr(v, "quantize"):
-                    row[k] = float(v)
-            data.append(row)
-        return {"status": "ok", "rows": data}
+            user = await current_user(conn)
+            ctx = ToolContext(
+                conn=conn,
+                user_id=user.id,
+                roles=user.roles,
+                allowed_doc_ids=user.allowed_doc_ids,
+            )
+            # The agent's own tool: same role checks, validation and audit rows.
+            result = await query_database(ctx, query_name=query_name, params=params)
+        if result.status in {"blocked", "failed"}:
+            return {"status": result.status, "message": result.message}
+        return {"status": "ok", "rows": result.data}
 
     @mcp.tool()
     async def whoami() -> dict:
         """מציג את הזהות וההרשאות שהטוקן הנוכחי מקנה."""
-        user_id, roles = identity_from_env()
-        from app.core.deps import resolve_allowed_doc_ids
-
         async with get_engine().begin() as conn:
-            allowed = await resolve_allowed_doc_ids(conn, user_id)
-        return {"user_id": user_id, "roles": sorted(roles), "allowed_documents": len(allowed)}
+            user = await current_user(conn)
+        return {
+            "user_id": user.id,
+            "roles": sorted(user.roles),
+            "allowed_documents": len(user.allowed_doc_ids),
+        }
 
     return mcp
 

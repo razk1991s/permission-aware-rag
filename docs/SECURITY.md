@@ -41,13 +41,13 @@ Additional rules:
 
 ## Audit logging
 
-`audit_log` is **append-only**. The application role should not have `UPDATE` or `DELETE` permissions:
+`audit_log` is **append-only**: a trigger rejects `UPDATE`, `DELETE` and `TRUNCATE`. The table owner can still drop a trigger, so in production the application should also use a separate role:
 
 ```sql
 REVOKE UPDATE, DELETE ON audit_log FROM rag_app;
 ```
 
-The log records successful and failed logins, blocked access, tool execution, action requests, and decisions.
+The log records successful and failed logins, rejected tokens, blocked access, the document scope of every retrieval, catalog queries, action requests, and decisions. Denials are committed separately, so the error response cannot roll them back (ADR 0012).
 
 ## PII
 

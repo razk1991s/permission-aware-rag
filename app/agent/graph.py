@@ -267,6 +267,7 @@ def build_graph(conn: AsyncConnection, gateway: LLMGateway | None = None):
         return {
             "answer": text,
             "citations": [c.__dict__ for c in answer.citations],
+            "served_chunk_ids": answer.served_chunk_ids,
             "refused": answer.refused,
             "refusal_reason": answer.refusal_reason,
             "groundedness": answer.groundedness,

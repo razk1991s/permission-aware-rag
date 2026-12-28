@@ -51,7 +51,7 @@ Open `http://localhost:8000` (or port 4200 in development). The login screen pro
 ```text
 Angular 19 SPA -> FastAPI -> ingestion, agent, retrieval, RAG, security, LLM gateway
                                       |
-                       PostgreSQL 16 + pgvector + full-text search
+                       PostgreSQL 16 + pgvector + BM25
 ```
 
 Question flow: `authz -> understand -> route -> vector and lexical search -> RRF -> rerank -> context -> generate -> validate`.
@@ -63,7 +63,8 @@ Question flow: `authz -> understand -> route -> vector and lexical search -> RRF
 - Database access uses named, typed queries from the query catalog. The agent never writes free-form SQL.
 - Tool authorization is enforced at the tool boundary.
 - Write actions are persisted as `pending_approval` when policy approval is required. Approval thresholds come from procedures and cannot weaken the hard ceiling.
-- Every citation must refer to a retrieved chunk supplied to generation.
+- Every citation must refer to a retrieved chunk supplied to generation. An answer that the groundedness check scores below the threshold twice is refused.
+- Every denial is recorded in an append-only audit log.
 - Prompt-injection defenses combine data/instruction separation, restricted tools, external authorization, and deterministic output validation.
 
 See the relevant architectural decision records in [docs/adr](docs/adr/).

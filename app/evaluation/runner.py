@@ -25,6 +25,7 @@ from app.evaluation.metrics import (
     RunMetrics,
     answer_contains,
     citation_accuracy,
+    citation_relevance,
     context_precision,
     mrr,
     recall_at_k,
@@ -173,6 +174,7 @@ async def run_config(
             use_rerank=config.rerank,
             use_understanding=config.understanding,
             gateway=gateway,
+            audit_access=False,
         )
         ranked = result.candidates
         hits = [1 if _relevance_hit(c, item) else 0 for c in ranked]
@@ -191,6 +193,7 @@ async def run_config(
             refused = result.below_threshold or not ranked
             answer_text = " ".join(c.content for c in ranked[:3])
             cited_ids: list[int] = []
+            cited_docs: list[str] = []
             served_ids = [c.chunk_id for c in ranked]
             tools: list[dict] = []
         else:
@@ -205,7 +208,8 @@ async def run_config(
             refused = bool(final.get("refused"))
             answer_text = final.get("answer") or ""
             cited_ids = [c["chunk_id"] for c in (final.get("citations") or [])]
-            served_ids = cited_ids
+            cited_docs = [c["doc_id"] for c in (final.get("citations") or [])]
+            served_ids = final.get("served_chunk_ids") or []
             tools = final.get("tool_results") or []
             if final.get("groundedness") is not None:
                 scores["groundedness"] = float(final["groundedness"])
@@ -220,6 +224,8 @@ async def run_config(
         scores["refusal_correct"] = refusal_correct(refused, item.expected_refusal)
         if cited_ids:
             scores["citation_accuracy"] = citation_accuracy(cited_ids, served_ids)
+            if item.relevant_docs:
+                scores["citation_relevance"] = citation_relevance(cited_docs, item.relevant_docs)
 
         # ---------- Pass/fail decision ----------
         passed = True

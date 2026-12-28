@@ -3,8 +3,8 @@
 This is the core of the system. Three important properties:
 
 1. The `allowed` CTE enforces authorization **inside** the ranking query.
-2. RRF fuses by rank rather than score because cosine and ts_rank_cd are not comparable.
-3. Lexical search uses the `simple` configuration because PostgreSQL has no Hebrew configuration.
+2. RRF fuses by rank rather than score because cosine and BM25 are not comparable.
+3. Lexical search is BM25 over the `simple` configuration because PostgreSQL has no Hebrew configuration.
 """
 
 from __future__ import annotations
@@ -89,6 +89,10 @@ _VECTOR_SQL = text(
     """
 )
 
+# Okapi BM25 over the `simple` tsvector. See ADR 0011.
+#
+# N, avgdl and df are computed over the chunks this user may read, not the whole
+# table: global statistics would let scores hint at terms in forbidden documents.
 _LEXICAL_SQL = text(
     """
     WITH allowed AS (
@@ -97,25 +101,64 @@ _LEXICAL_SQL = text(
         JOIN user_roles ur ON ur.role_id = a.role_id
         WHERE ur.user_id = :user_id AND a.permission = 'read'
     ),
-    q AS (SELECT plainto_tsquery('simple', :query) AS tsq)
+    scope AS (
+        SELECT d.id AS document_id, d.doc_id, d.title
+        FROM documents d
+        WHERE d.id IN (SELECT document_id FROM allowed)
+          AND (:include_superseded OR d.status = 'active')
+          AND (CAST(:domain AS text) IS NULL OR d.domain = :domain)
+    ),
+    stats AS (
+        SELECT count(*)::float8 AS n, avg(c.lexical_length)::float8 AS avgdl
+        FROM chunks c JOIN scope s ON s.document_id = c.document_id
+    ),
+    terms AS (
+        SELECT lexeme FROM unnest(to_tsvector('simple', :query))
+        WHERE strpos(lexeme, chr(92)) = 0      -- a backslash is an escape in tsquery
+    ),
+    q AS (
+        -- Any term may match; IDF decides how much each one is worth.
+        SELECT string_agg(quote_literal(lexeme), ' | ')::tsquery AS tsq FROM terms
+    ),
+    hits AS (
+        SELECT c.id, c.lexical_length AS dl, t.lexeme, cardinality(t.positions) AS tf
+        FROM chunks c
+        JOIN scope s ON s.document_id = c.document_id
+        CROSS JOIN q
+        CROSS JOIN LATERAL unnest(c.tsv_simple) AS t
+        WHERE c.tsv_simple @@ q.tsq
+          AND t.lexeme IN (SELECT lexeme FROM terms)
+    ),
+    df AS (
+        SELECT lexeme, count(*)::float8 AS df FROM hits GROUP BY lexeme
+    ),
+    scored AS (
+        SELECT h.id,
+               sum(
+                   ln(1 + (st.n - df.df + 0.5) / (df.df + 0.5))
+                   * h.tf * (CAST(:k1 AS float8) + 1)
+                   / (h.tf + CAST(:k1 AS float8)
+                        * (1 - CAST(:b AS float8) + CAST(:b AS float8) * h.dl / st.avgdl))
+               ) AS score
+        FROM hits h
+        JOIN df ON df.lexeme = h.lexeme
+        CROSS JOIN stats st
+        GROUP BY h.id
+    )
     SELECT c.id            AS chunk_id,
            c.document_id,
            c.chunk_index,
-           d.doc_id,
-           d.title,
+           s.doc_id,
+           s.title,
            c.section_path,
            c.page_number,
            c.content,
-           ts_rank_cd(c.tsv_simple, q.tsq) AS score,
-           ROW_NUMBER() OVER (ORDER BY ts_rank_cd(c.tsv_simple, q.tsq) DESC, c.id) AS rank
-    FROM chunks c
-    JOIN documents d ON d.id = c.document_id
-    CROSS JOIN q
-    WHERE c.document_id IN (SELECT document_id FROM allowed)
-      AND (:include_superseded OR d.status = 'active')
-      AND (CAST(:domain AS text) IS NULL OR d.domain = :domain)
-      AND c.tsv_simple @@ q.tsq
-    ORDER BY score DESC, c.id
+           sc.score,
+           ROW_NUMBER() OVER (ORDER BY sc.score DESC, c.id) AS rank
+    FROM scored sc
+    JOIN chunks c ON c.id = sc.id
+    JOIN scope s ON s.document_id = c.document_id
+    ORDER BY sc.score DESC, c.id
     LIMIT :limit
     """
 )
@@ -202,7 +245,9 @@ async def lexical_search(
         "domain": domain,
         "include_superseded": include_superseded,
     }
-    rows = (await conn.execute(_LEXICAL_SQL, params)).all()
+    rows = (
+        await conn.execute(_LEXICAL_SQL, {**params, "k1": settings.bm25_k1, "b": settings.bm25_b})
+    ).all()
     if not rows:
         # No token match; try trigrams before giving up.
         rows = (await conn.execute(_TRIGRAM_SQL, params)).all()
@@ -222,7 +267,7 @@ def reciprocal_rank_fusion(
 ) -> list[Candidate]:
     """Fuse ranked lists by position rather than score.
 
-    Cosine scores are in [0,1], while ts_rank_cd depends on corpus and query.
+    Cosine scores are in [0,1], while BM25 depends on corpus and query.
     Normalizing them is guesswork; RRF avoids that. See ADR 0003.
     """
     k = k or settings.rrf_k

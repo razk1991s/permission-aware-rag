@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import text
 
-from app.core.deps import ConnDep, UserDep, require_roles
+from app.core.deps import ConnDep, UserDep, audit, require_roles
 
 router = APIRouter(tags=["observability"])
 
@@ -65,6 +65,10 @@ async def get_trace(trace_uuid: str, user: UserDep, conn: ConnDep) -> dict:
         )
     ).first()
     if row is None:
+        # Same response for a missing trace and another user's trace.
+        await audit(
+            conn, actor_id=user.id, action="read_trace", outcome="blocked", resource=trace_uuid
+        )
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Trace not found")
 
     m = dict(row._mapping)

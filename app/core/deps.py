@@ -17,7 +17,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.security import decode_access_token
-from app.db import get_conn
+from app.db import get_conn, get_engine
 
 ConnDep = Annotated[AsyncConnection, Depends(get_conn)]
 
@@ -39,6 +39,12 @@ class CurrentUser:
 
 
 # ---------------------------------------------------------------- Audit
+AUDIT_SQL = text(
+    """INSERT INTO audit_log (actor_id, actor_type, action, resource, outcome, detail)
+       VALUES (:actor_id, :actor_type, :action, :resource, :outcome, CAST(:detail AS jsonb))"""
+)
+
+
 async def audit(
     conn: AsyncConnection,
     *,
@@ -49,21 +55,26 @@ async def audit(
     actor_type: str = "user",
     detail: dict | None = None,
 ) -> None:
-    """Write one row to audit_log. The table is append-only."""
-    await conn.execute(
-        text(
-            """INSERT INTO audit_log (actor_id, actor_type, action, resource, outcome, detail)
-               VALUES (:actor_id, :actor_type, :action, :resource, :outcome, CAST(:detail AS jsonb))"""
-        ),
-        {
-            "actor_id": actor_id,
-            "actor_type": actor_type,
-            "action": action,
-            "resource": resource,
-            "outcome": outcome,
-            "detail": json.dumps(detail or {}, ensure_ascii=False),
-        },
-    )
+    """Write one row to audit_log. The table is append-only.
+
+    A denial is usually followed by an HTTPException, which rolls back the
+    request transaction. Blocked outcomes are therefore committed in a
+    transaction of their own; everything else commits or rolls back together
+    with the action it describes. See ADR 0012.
+    """
+    params = {
+        "actor_id": actor_id,
+        "actor_type": actor_type,
+        "action": action,
+        "resource": resource,
+        "outcome": outcome,
+        "detail": json.dumps(detail or {}, ensure_ascii=False),
+    }
+    if outcome == "blocked":
+        async with get_engine().begin() as own:
+            await own.execute(AUDIT_SQL, params)
+    else:
+        await conn.execute(AUDIT_SQL, params)
 
 
 # ---------------------------------------------------------------- Authorization
@@ -106,19 +117,35 @@ async def get_current_user(
     authorization: Annotated[str | None, Header()] = None,
 ) -> CurrentUser:
     if not authorization or not authorization.lower().startswith("bearer "):
+        await audit(conn, actor_id=None, action="authenticate", outcome="blocked",
+                    detail={"reason": "missing_token"})
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Access token required")
 
     try:
         payload = decode_access_token(authorization.split(" ", 1)[1].strip())
     except jwt.ExpiredSignatureError:
+        await audit(conn, actor_id=None, action="authenticate", outcome="blocked",
+                    detail={"reason": "expired_token"})
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Access token expired") from None
     except jwt.PyJWTError:
+        await audit(conn, actor_id=None, action="authenticate", outcome="blocked",
+                    detail={"reason": "invalid_token"})
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid access token") from None
 
     user_id = int(payload["sub"])
+    user = await load_user(conn, user_id)
+    if user is None:
+        await audit(conn, actor_id=user_id, action="authenticate", outcome="blocked",
+                    detail={"reason": "inactive_user"})
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User is inactive")
+    return user
+
+
+async def load_user(conn: AsyncConnection, user_id: int) -> CurrentUser | None:
+    """Load an active user with current roles and document scope, or None."""
     row = (await conn.execute(USER_SQL, {"user_id": user_id})).first()
     if row is None or not row.is_active:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User is inactive")
+        return None
 
     # Roles come from the database rather than the JWT, so an old token cannot
     # restore access that was revoked.
