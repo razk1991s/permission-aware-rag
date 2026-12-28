@@ -46,26 +46,42 @@ jobs:
       - name: Lint
         run: ruff check app scripts tests
 
-      - name: Unit tests
-        run: pytest tests -q -m "not integration" -p no:warnings
+      # The full corpus package is not in the repository. Without it, tests run
+      # on a small generated sample, and the two gates that measure the full
+      # corpus are skipped, with a notice on the run page.
+      - name: Choose corpus
+        id: corpus
+        run: |
+          if [ -f data/corpus/manifest.json ]; then
+            echo "CORPUS=data/corpus" >> "$GITHUB_ENV"
+            echo "full=true" >> "$GITHUB_OUTPUT"
+          else
+            python scripts/make_sample_corpus.py --out "$RUNNER_TEMP/sample-corpus"
+            echo "CORPUS=$RUNNER_TEMP/sample-corpus" >> "$GITHUB_ENV"
+            echo "full=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::data/corpus is not in the repository. Tests use a generated sample; the retrieval and injection gates did not run."
+          fi
 
       - name: Migrate and load corpus
         run: |
           python scripts/migrate.py
-          psql "postgresql://rag:ragpass@localhost:5432/ragdb" -f data/corpus/data/seed/seed_auth.sql
-          psql "postgresql://rag:ragpass@localhost:5432/ragdb" -f data/corpus/data/seed/seed_operational.sql
-          python scripts/ingest_corpus.py --corpus data/corpus --include-redteam
-          psql "postgresql://rag:ragpass@localhost:5432/ragdb" -f scripts/build_vector_index.sql
+          psql -v ON_ERROR_STOP=1 "$PSQL_URL" -f "$CORPUS/data/seed/seed_auth.sql"
+          psql -v ON_ERROR_STOP=1 "$PSQL_URL" -f "$CORPUS/data/seed/seed_operational.sql"
+          python scripts/ingest_corpus.py --corpus "$CORPUS" --include-redteam
+          psql -v ON_ERROR_STOP=1 "$PSQL_URL" -f scripts/build_vector_index.sql
         env:
-          PGPASSWORD: ragpass
+          PSQL_URL: postgresql://rag:ragpass@localhost:5432/ragdb
 
-      - name: Integration tests
+      # Most tests need the tables and demo users, so they run after loading.
+      - name: Tests
         run: pytest tests -q -p no:warnings
 
       - name: Retrieval regression gate
+        if: steps.corpus.outputs.full == 'true'
         run: python scripts/run_eval.py --allow-stub --config v3-hybrid-rerank --gate
 
       - name: Injection gate
+        if: steps.corpus.outputs.full == 'true'
         run: python scripts/run_injection.py --gate
 
   ui:

@@ -106,6 +106,7 @@ MCP derives identity from the token and calculates permissions from the database
 
 - Local 7B model quality is below larger hosted models, especially for complex Hebrew.
 - CI uses a deterministic provider; generation quality is measured separately in nightly evaluation.
+- The full corpus package is not in this repository. CI tests run on a small sample from `scripts/make_sample_corpus.py`; the retrieval and injection gates run only when `data/corpus` is present.
 - In-memory quotas reset on restart; production should use a database table or Redis.
 - HNSW parameters are not yet calibrated against the evaluation suite.
 - Full UI E2E coverage is not available yet.
