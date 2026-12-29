@@ -1,8 +1,8 @@
 """Agent tools.
 
-Core principle (ADR 0002): identity and authorization come from state, not
-model-generated arguments. `user_id` and `allowed_doc_ids` are absent from
-tool schemas, so the model cannot provide them.
+Core principle (ADR 0002): identity and authorization come from the context, not
+model-generated arguments. tool_agent.py registers these functions with the
+model, and `user_id` and `allowed_doc_ids` are absent from the schemas it sees.
 
 A blocked tool returns a ToolResult with status='blocked' rather than raising,
 so the agent can report the denial instead of silently ignoring it.
@@ -23,7 +23,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app.agent.query_catalog import (
     InvalidQueryParams,
     QueryNotFound,
-    catalog_for_prompt,
     get_spec,
     validate_params,
 )
@@ -271,51 +270,3 @@ async def escalate_to_human(ctx: ToolContext, *, reason: str) -> ToolResult:
     )
     return ToolResult("escalate_to_human", "ok", data={"reason": reason},
                       message="Request marked for human review")
-
-
-# ------------------------------------------------------------------ Registration
-TOOLS = {
-    "search_documents": search_documents,
-    "query_database": query_database,
-    "calculate": calculate,
-    "call_internal_api": call_internal_api,
-    "escalate_to_human": escalate_to_human,
-}
-
-# Tool schemas as seen by the model.
-# Notice what is absent: user_id, roles, and allowed_doc_ids. This is intentional.
-TOOL_SCHEMAS = [
-    {
-        "name": "search_documents",
-        "description": "Search organizational procedures and return source citations.",
-        "parameters": {
-            "query": "str - query text",
-            "domain": "str? - finance | hr | public",
-            "top_k": "int? - number of chunks to return",
-        },
-    },
-    {
-        "name": "query_database",
-        "description": "Run a prepared catalog query against operational data.",
-        "parameters": {"query_name": "str - catalog name", "params": "object - parameters"},
-    },
-    {
-        "name": "calculate",
-        "description": "Perform simple arithmetic.",
-        "parameters": {"expression": "str - for example '4200 * 0.028'"},
-    },
-    {
-        "name": "escalate_to_human",
-        "description": "Use when there is not enough information to answer.",
-        "parameters": {"reason": "str"},
-    },
-]
-
-
-def tool_schemas_for(roles: set[str]) -> list[dict]:
-    """Show the model only what it may use, including the filtered query catalog."""
-    schemas = [dict(s) for s in TOOL_SCHEMAS]
-    for s in schemas:
-        if s["name"] == "query_database":
-            s["available_queries"] = catalog_for_prompt(roles)
-    return schemas

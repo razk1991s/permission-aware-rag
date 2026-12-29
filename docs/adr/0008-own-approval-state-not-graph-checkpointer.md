@@ -2,6 +2,8 @@
 
 **Status:** Accepted · **Date:** 2026-08-22 · **Deciders:** Raz K. · **Relates to:** ADR 0006
 
+> **Amendment note (2026-12-29):** the flow no longer uses LangGraph (ADR 0013). The decision here, to keep pending approvals in our own table, is unchanged.
+
 ## Context
 
 ADR 0006 requires that an action needing human approval **pauses and is saved**, then resumes after a decision that may come hours later. The natural mechanism in LangGraph is `interrupt()` plus a checkpointer — `langgraph-checkpoint-postgres` persists the full graph state and resumes at the interrupt point.

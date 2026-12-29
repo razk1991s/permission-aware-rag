@@ -16,7 +16,7 @@ from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.agent.graph import build_graph
+from app.agent.flow import run_agent
 from app.agent.state import new_state
 from app.config import ROOT, settings
 from app.core.deps import resolve_allowed_doc_ids
@@ -204,7 +204,7 @@ async def run_config(
                 allowed_doc_ids=allowed,
                 thread_id=f"eval-{item.id}",
             )
-            final = await build_graph(conn, gateway).ainvoke(state)
+            final = await run_agent(state, conn, gateway)
             refused = bool(final.get("refused"))
             answer_text = final.get("answer") or ""
             cited_ids = [c["chunk_id"] for c in (final.get("citations") or [])]

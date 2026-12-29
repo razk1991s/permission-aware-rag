@@ -7,7 +7,7 @@ so it is governed by three principles:
 2. The approval tier is derived from the procedure, and its citation is stored with the request.
 3. Authority is checked when the decision is made, not when the request is created.
 
-Implementation note (ADR 0008): instead of the LangGraph checkpointer, the
+Implementation note (ADR 0008): instead of a graph checkpointer, the
 state required to complete an action is stored in our `agent_actions` table.
 The PostgreSQL checkpoint package uses psycopg while the application uses
 asyncpg, so maintaining two drivers is not worthwhile at this scale.

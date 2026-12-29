@@ -18,6 +18,7 @@ ADRs are immutable once accepted. A decision that changes is not edited — a ne
 | [0010](0010-angular-spa-served-by-fastapi.md) | Angular SPA served by FastAPI from a single origin | Accepted |
 | [0011](0011-bm25-in-sql.md) | BM25 lexical ranking in SQL, with statistics scoped to the permitted set | Accepted |
 | [0012](0012-durable-audit-of-denials.md) | Denials committed to the audit log in their own transaction | Accepted |
+| [0013](0013-pydantic-ai-for-tool-calling.md) | Pydantic AI for tool calling, plain Python for the flow | Accepted |
 
 ## The through-line
 

@@ -9,7 +9,7 @@ When working on this repository, use this file as a compact project map and pres
 ## Technology Stack
 
 - Backend: Python 3.11+, FastAPI, PostgreSQL 16, pgvector, PostgreSQL full-text search.
-- Agent: LangGraph-style workflow with explicit state, restricted tools, query catalog, approval gates, and validation.
+- Agent: Pydantic AI tool calling inside a plain Python workflow with explicit state, restricted tools, query catalog, approval gates, and validation.
 - Frontend: Angular 19 standalone application using signals and lazy routes.
 - Models: self-hosted providers behind an LLM gateway, including Ollama and a deterministic stub provider for CI.
 - Operations: Docker Compose, PowerShell support on Windows, Make targets on Unix-like systems.
@@ -20,7 +20,7 @@ When working on this repository, use this file as a compact project map and pres
 - `app/config.py`, `app/db.py`, `app/main.py`: application configuration, database access, and startup/routing.
 - `app/api/`: HTTP endpoints for authentication, documents, chat, actions, traces, and UI delivery.
 - `app/core/`: identity, dependency injection, authorization dependencies, and security helpers.
-- `app/agent/`: graph orchestration, state, tools, query catalog, approval logic, and actions.
+- `app/agent/`: flow, Pydantic AI tool agent, state, tools, query catalog, approval logic, and actions.
 - `app/ingestion/`: parsing, cleaning, chunking, embedding, and ingestion pipeline.
 - `app/retrieval/`: vector search, lexical search, reciprocal rank fusion, reranking, and retrieval orchestration.
 - `app/rag/`: answer generation, citations, grounding, and refusal behavior.

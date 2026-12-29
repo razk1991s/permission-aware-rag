@@ -1,4 +1,4 @@
-"""Agent state passed between graph nodes.
+"""Agent state passed between the steps of the flow.
 
 Important distinction: the fields below are **application state**, not model
 context. They never enter the prompt. This is both sound engineering and a
@@ -7,11 +7,7 @@ security layer: a poisoned document cannot change what is outside its context.
 
 from __future__ import annotations
 
-from typing import Annotated, Any, TypedDict
-
-
-def _append(existing: list | None, new: list | None) -> list:
-    return (existing or []) + (new or [])
+from typing import Any, TypedDict
 
 
 class AgentState(TypedDict, total=False):
@@ -30,7 +26,7 @@ class AgentState(TypedDict, total=False):
     domain_hint: str | None
     queries: list[str]
     retrieval: Any                      # RetrievalResult
-    tool_results: Annotated[list[dict], _append]
+    tool_results: list[dict]
     policy_facts: dict[str, Any]        # Thresholds extracted from documents
 
     # --- Pending action ---

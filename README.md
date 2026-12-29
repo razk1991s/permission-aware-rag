@@ -2,7 +2,7 @@
 
 Meridian is a fully local enterprise knowledge platform with hybrid retrieval, reranking, SQL-enforced document access control, a restricted-tool agent, policy-driven approval gates, and automated regression evaluation.
 
-It is built with Python/FastAPI and Angular, using self-hosted open models. The platform ingests heterogeneous documents, performs hybrid retrieval with cross-encoder reranking, enforces document-level authorization in SQL, executes governed write actions behind human approval gates, exposes tools over MCP, and includes prompt-injection defenses, tracing, quotas, model routing, and audit trails.
+It is built with Python/FastAPI, Pydantic AI and Angular, using self-hosted open models. The platform ingests heterogeneous documents, performs hybrid retrieval with cross-encoder reranking, enforces document-level authorization in SQL, executes governed write actions behind human approval gates, exposes tools over MCP, and includes prompt-injection defenses, tracing, quotas, model routing, and audit trails.
 
 ## Running the project
 

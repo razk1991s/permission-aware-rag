@@ -1,6 +1,6 @@
 """‎/chat - run the agent and persist the trace.
 
-The trace is not a log added after the fact: every graph node adds fields to
+The trace is not a log added after the fact: every agent step adds fields to
 state, and persistence here simply writes that same state. Observability is
 therefore a natural consequence of the architecture.
 """
@@ -16,7 +16,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
-from app.agent.graph import build_graph
+from app.agent.flow import run_agent
 from app.agent.state import new_state
 from app.core.deps import ConnDep, UserDep
 from app.llm.gateway import get_gateway
@@ -69,8 +69,7 @@ async def chat(body: ChatRequest, user: UserDep, conn: ConnDep) -> ChatResponse:
         session_id=body.session_id,
     )
 
-    graph = build_graph(conn, get_gateway())
-    final = await graph.ainvoke(state)
+    final = await run_agent(state, conn, get_gateway())
     latency = int((time.perf_counter() - started) * 1000)
 
     retrieval = final.get("retrieval")
