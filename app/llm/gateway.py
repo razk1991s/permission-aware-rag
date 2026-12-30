@@ -13,6 +13,9 @@ import asyncio
 import logging
 import time
 from collections import defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date
 
@@ -22,6 +25,34 @@ from app.llm.providers import build_provider
 from app.security.pii import redact
 
 log = logging.getLogger(__name__)
+
+
+# The calls of the current request. The gateway is shared by all requests, so its
+# own list cannot tell one question's tokens from another's.
+_request_calls: ContextVar[list[dict] | None] = ContextVar("request_calls", default=None)
+
+
+@contextmanager
+def track_calls() -> Iterator[list[dict]]:
+    """Collect the model calls made inside the block, including in tasks it starts."""
+    calls: list[dict] = []
+    token = _request_calls.set(calls)
+    try:
+        yield calls
+    finally:
+        _request_calls.reset(token)
+
+
+def summarize_calls(calls: list[dict]) -> dict:
+    return {
+        "calls": len(calls),
+        "prompt_tokens": sum(c["prompt_tokens"] for c in calls),
+        "completion_tokens": sum(c["completion_tokens"] for c in calls),
+        "estimated_cost": round(sum(c["cost"] for c in calls), 6),
+        "by_task": {
+            task: sum(1 for c in calls if c["task"] == task) for task in {c["task"] for c in calls}
+        },
+    }
 
 
 @dataclass
@@ -131,16 +162,18 @@ class LLMGateway:
 
         resp.latency_ms = resp.latency_ms or int((time.perf_counter() - started) * 1000)
         self.quota.record(user_id, resp.total_tokens)
-        self.calls.append(
-            {
-                "task": task,
-                "model": resp.model,
-                "prompt_tokens": resp.prompt_tokens,
-                "completion_tokens": resp.completion_tokens,
-                "latency_ms": resp.latency_ms,
-                "cost": resp.estimated_cost,
-            }
-        )
+        call = {
+            "task": task,
+            "model": resp.model,
+            "prompt_tokens": resp.prompt_tokens,
+            "completion_tokens": resp.completion_tokens,
+            "latency_ms": resp.latency_ms,
+            "cost": resp.estimated_cost,
+        }
+        self.calls.append(call)
+        request_calls = _request_calls.get()
+        if request_calls is not None:
+            request_calls.append(call)
         return resp
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
@@ -151,16 +184,8 @@ class LLMGateway:
         return await self.provider.health()
 
     def usage(self) -> dict:
-        return {
-            "calls": len(self.calls),
-            "prompt_tokens": sum(c["prompt_tokens"] for c in self.calls),
-            "completion_tokens": sum(c["completion_tokens"] for c in self.calls),
-            "estimated_cost": round(sum(c["cost"] for c in self.calls), 6),
-            "by_task": {
-                task: sum(1 for c in self.calls if c["task"] == task)
-                for task in {c["task"] for c in self.calls}
-            },
-        }
+        """Totals since startup, across all users. Per request, see track_calls."""
+        return summarize_calls(self.calls)
 
 
 _gateway: LLMGateway | None = None

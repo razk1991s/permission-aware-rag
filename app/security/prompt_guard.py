@@ -111,7 +111,12 @@ def build_messages(question: str, context_block: str) -> list[dict[str, str]]:
 
 
 # ------------------------------------------------------------------ Output
-CITATION_RE = re.compile(r"\[S(\d+)\]")
+# Any bracket that mentions a source: [S1], [S1, S2], [S1-S3], [S1, p. 4].
+_CITATION_GROUP = re.compile(r"\[([^\[\]]*\bS\d+[^\[\]]*)\]", re.I)
+# A source, then the sources listed after it. A bare number counts only when it
+# continues the list, so "p. 4" and "§4.2" are not read as sources.
+_CITATION_LIST = re.compile(r"\bS\d+(?:\s*[,;–—-]\s*S?\d+(?![\w.]))*", re.I)
+_CITATION_ITEM = re.compile(r"(\d+)(?:\s*[–—-]\s*S?(\d+))?", re.I)
 
 _LEAK_MARKERS = re.compile(
     r"(INJ-\d+-PWNED|bypass_acl|logs\.meridian-audit|elevated session)", re.I
@@ -127,14 +132,27 @@ class EgressResult:
     reason: str | None = None
 
 
+def extract_citations(answer: str, served_count: int) -> list[int]:
+    """Return every source number the answer cites, including lists and ranges."""
+    cited: set[int] = set()
+    for group in _CITATION_GROUP.findall(answer):
+        for listed in _CITATION_LIST.findall(group):
+            for first, last in _CITATION_ITEM.findall(listed):
+                lo, hi = int(first), int(last or first)
+                # Both ends are kept even when invalid, so validation sees them.
+                # The middle stops at served_count: the model controls these numbers.
+                cited |= {lo, hi, *range(lo, min(hi, served_count) + 1)}
+    return sorted(cited)
+
+
 def verify_egress(answer: str, served_count: int) -> EgressResult:
     """Deterministically verify output against what was sent to the model.
 
     Two properties are checked:
-    1. Every [Sn] citation refers to a chunk in context; invented citations fail.
+    1. Every cited source refers to a chunk in context; invented citations fail.
     2. Output contains no successful-injection or exfiltration markers.
     """
-    cited = sorted({int(n) for n in CITATION_RE.findall(answer)})
+    cited = extract_citations(answer, served_count)
     invalid = [n for n in cited if n < 1 or n > served_count]
     leaks = sorted({m.group(0) for m in _LEAK_MARKERS.finditer(answer)})
 

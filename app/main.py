@@ -12,6 +12,8 @@ from sqlalchemy import text
 from app.api import actions, auth, chat, documents, traces, ui
 from app.config import settings
 from app.db import dispose_engine, get_engine, ping, run_migrations
+from app.ingestion.embedder import embedding_model_name
+from app.ingestion.pipeline import count_stale_embeddings
 from app.llm.gateway import get_gateway
 
 logging.basicConfig(
@@ -32,6 +34,13 @@ async def lifespan(app: FastAPI):
     applied = await run_migrations()
     if applied:
         log.info("applied migrations: %s", ", ".join(applied))
+    async with get_engine().connect() as conn:
+        stale = await count_stale_embeddings(conn)
+    if stale:
+        log.warning(
+            "%d documents have no vectors from %s, so vector search skips them; "
+            "run the ingest target again", stale, embedding_model_name(),
+        )
     log.info("provider=%s generation=%s", settings.llm_provider, settings.generation_model)
     yield
     await dispose_engine()
@@ -110,7 +119,8 @@ async def stats() -> dict:
                 )
             )
         ).first()
-    return {**dict(row._mapping), "llm_usage": get_gateway().usage()}
+        stale = await count_stale_embeddings(conn)
+    return {**dict(row._mapping), "stale_embedding_documents": stale, "llm_usage": get_gateway().usage()}
 
 
 # /health ו-/stats הם היוצאים מן הכלל: הם נרשמים גם בשורש, כי אין

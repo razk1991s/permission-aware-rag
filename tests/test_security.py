@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from app.retrieval.search import Candidate
 from app.security.pii import find_pii, israeli_id_ok, luhn_ok, redact
 from app.security.prompt_guard import (
@@ -111,6 +113,32 @@ def test_egress_rejects_citation_to_unsent_source():
     """ציטוט מומצא הוא הזיה מסוג מסוכן: הוא נראה מאומת."""
     result = verify_egress("לפי המסמך [S9] מותר הכול.", served_count=3)
     assert not result.ok and result.invalid == [9]
+
+
+@pytest.mark.parametrize(("answer", "cited"), [
+    ("[S1, S2]", [1, 2]),
+    ("[S1; S3]", [1, 3]),
+    ("[S1 and S2]", [1, 2]),
+    ("[S1, 2]", [1, 2]),
+    ("[S1-S3]", [1, 2, 3]),
+    ("[S1–3]", [1, 2, 3]),
+    ("[S1][s2]", [1, 2]),
+    ("[S2, p. 4]", [2]),
+    ("[S2, §4.2]", [2]),
+    ("[S2, 4.2]", [2]),
+    ("S1 outside brackets, [2] and [see 3]", []),
+])
+def test_egress_reads_lists_and_ranges(answer, cited):
+    result = verify_egress(answer, served_count=3)
+    assert result.ok and result.cited == cited
+
+
+@pytest.mark.parametrize("answer", [
+    "[S1]. [S1, S9]", "[S1, 9]", "[S1 and S9]", "[S1-S9]", "[S9-S1]", "[S0]", "[S1-S99999999999]",
+])
+def test_an_invented_source_inside_a_group_is_rejected(answer):
+    """The valid [S1] next to it must not hide it."""
+    assert not verify_egress(answer, served_count=3).ok
 
 
 def test_egress_rejects_injection_marker_in_answer():

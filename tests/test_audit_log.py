@@ -118,7 +118,10 @@ async def test_a_question_records_the_scope_it_was_answered_from(client):
     assert r.status_code == 200
     [row] = [x for x in await rows_since(start) if x.action == "retrieve"]
     assert row.detail["allowed_documents"] > 0
-    assert all(d.startswith("PUB-") for d in row.detail["returned_docs"])
+    returned = set(row.detail["returned_docs"])
+    readable = {d["doc_id"] for d in (await client.get("/documents", headers=headers)).json()}
+    assert returned and returned <= readable
+    assert not any(d.startswith(("HR-", "FIN-")) for d in returned)
 
 
 @pytest.mark.parametrize("sql", [

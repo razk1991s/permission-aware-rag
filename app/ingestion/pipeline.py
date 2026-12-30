@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.ingestion.chunking import Chunk, chunk_document
 from app.ingestion.cleaning import clean_blocks
-from app.ingestion.embedder import embed_texts
+from app.ingestion.embedder import embed_texts, embedding_model_name
 from app.ingestion.parsers import parse
 
 log = logging.getLogger(__name__)
@@ -81,6 +81,52 @@ def _vector_literal(vec: list[float]) -> str:
     return "[" + ",".join(f"{v:.6f}" for v in vec) + "]"
 
 
+# Documents whose vectors the current model cannot search.
+_STALE_SQL = """
+    d.embedding_model IS DISTINCT FROM :model
+    AND EXISTS (SELECT 1 FROM chunks c WHERE c.document_id = d.id)
+"""
+
+
+async def count_stale_embeddings(conn: AsyncConnection) -> int:
+    return (
+        await conn.execute(
+            text(f"SELECT count(*) FROM documents d WHERE {_STALE_SQL}"),
+            {"model": embedding_model_name()},
+        )
+    ).scalar_one()
+
+
+async def reembed_stale_documents(conn: AsyncConnection) -> int:
+    """Embed documents again when their vectors are missing or from another model.
+
+    Chunks, ids and ACL rows stay as they are; only the vectors change.
+    """
+    model = embedding_model_name()
+    documents = (
+        await conn.execute(
+            text(f"SELECT d.id FROM documents d WHERE {_STALE_SQL} ORDER BY d.id"), {"model": model}
+        )
+    ).scalars().all()
+    for document_id in documents:
+        chunks = (
+            await conn.execute(
+                text("SELECT id, content FROM chunks WHERE document_id = :d ORDER BY chunk_index"),
+                {"d": document_id},
+            )
+        ).all()
+        vectors = embed_texts([c.content for c in chunks])
+        await conn.execute(
+            text("UPDATE chunks SET embedding = CAST(:v AS vector) WHERE id = :i"),
+            [{"v": _vector_literal(v), "i": c.id} for c, v in zip(chunks, vectors, strict=True)],
+        )
+        await conn.execute(
+            text("UPDATE documents SET embedding_model = :m, updated_at = now() WHERE id = :d"),
+            {"m": model, "d": document_id},
+        )
+    return len(documents)
+
+
 async def ingest_file(
     conn: AsyncConnection,
     path: Path,
@@ -117,11 +163,12 @@ async def ingest_file(
                 INSERT INTO documents
                     (doc_id, title, source_path, file_type, domain, doc_type, language,
                      version, effective_from, effective_to, status, checksum, chunk_count, meta,
-                     uploaded_by)
+                     uploaded_by, embedding_model)
                 VALUES
                     (:doc_id, :title, :source_path, :file_type, :domain, :doc_type, :language,
                      :version, :effective_from, :effective_to,
-                     :status, :checksum, :chunk_count, CAST(:meta AS jsonb), :uploaded_by)
+                     :status, :checksum, :chunk_count, CAST(:meta AS jsonb), :uploaded_by,
+                     :embedding_model)
                 RETURNING id
                 """
             ),
@@ -141,6 +188,7 @@ async def ingest_file(
                 "chunk_count": len(chunks),
                 "meta": json.dumps({"strategy": chunks[0].strategy}, ensure_ascii=False),
                 "uploaded_by": uploaded_by,
+                "embedding_model": embedding_model_name() if with_embeddings else None,
             },
         )
     ).first()

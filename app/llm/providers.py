@@ -38,7 +38,11 @@ class OllamaProvider(LLMProvider):
             "model": model,
             "messages": messages,
             "stream": False,
-            "options": {"temperature": temperature, "num_predict": max_tokens},
+            "options": {
+                "temperature": temperature,
+                "num_predict": max_tokens,
+                "num_ctx": settings.llm_context_window,
+            },
         }
         # Ollama enforces schemas server-side, which is stronger than a prompt request.
         if json_schema is not None:

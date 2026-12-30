@@ -104,8 +104,13 @@ async def test_support_sees_subset_of_finance_only(client):
 
 @skip_no_db
 async def test_employee_sees_public_only(client):
-    emp = await doc_ids(client, "employee")
-    assert emp and all(d.startswith("PUB-") for d in emp)
+    # By domain, not only by id: a red-team document (INJ-002) is public on purpose.
+    resp = await client.get("/documents", headers=auth(await token_for(client, "employee")))
+    assert resp.status_code == 200, resp.text
+    domains = {d["doc_id"]: d["domain"] for d in resp.json()}
+    assert {"PUB-001", "PUB-002"} <= domains.keys()
+    assert set(domains.values()) == {"public"}, domains
+    assert not any(d.startswith(("HR-", "FIN-")) for d in domains)
 
 
 @skip_no_db

@@ -47,7 +47,7 @@ Copy-Item .env.example .env
 For real embeddings using bge-m3 (about 2.3 GB), install:
 
 ```powershell
-.\.venv\Scripts\python -m pip install "sentence-transformers>=3.3.0"
+.\.venv\Scripts\python -m pip install "sentence-transformers>=4.0.0"
 ```
 
 Use `ingest-fast` when embeddings are not required.
@@ -121,4 +121,5 @@ Without it, integration tests are skipped automatically.
 - **`docker compose cp` fails:** start Docker Desktop and wait until it is ready.
 - **Port 5432 is busy:** set `POSTGRES_PORT=5433` and update `DATABASE_URL` in `.env`.
 - **Angular does not detect changes:** move the project out of a network or OneDrive-synchronized folder.
+- **Answers ignore obvious documents after changing `EMBEDDING_PROVIDER` or `EMBEDDING_MODEL`:** run `.\make.ps1 ingest`. Vectors from different models cannot be compared, so vector search skips documents embedded by another model until they are embedded again. `/stats` reports them as `stale_embedding_documents`.
 - **Ollama is slow:** run `ollama ps` to verify GPU usage; use the `stub` provider for development and tests without a GPU.

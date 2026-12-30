@@ -19,9 +19,11 @@ class FakeGateway:
     def __init__(self, *scores: float) -> None:
         self.scores = list(scores)
         self.generations = 0
+        self.judged = ""
 
-    async def complete(self, *, task: str, **_) -> LLMResponse:
+    async def complete(self, *, task: str, messages: list[dict], **_) -> LLMResponse:
         if task == "judge":
+            self.judged = messages[0]["content"]
             return LLMResponse(json.dumps({"grounded": True, "score": self.scores.pop(0)}), "judge")
         self.generations += 1
         return LLMResponse(f"answer {self.generations} [S1]", "generator")
@@ -50,3 +52,14 @@ async def test_a_supported_answer_is_shown_at_once():
     gw = FakeGateway(0.9)
     a = await generate_answer(retrieval(), gateway=gw)
     assert not a.refused and gw.generations == 1 and a.served_chunk_ids == [1]
+
+
+async def test_the_judge_sees_every_chunk_the_answer_was_written_from():
+    chunks = [
+        Candidate(i, 1, i, "FIN-001", "t", None, None, f"start{i} {'x' * 1700} end{i}", rerank_score=0.9)
+        for i in range(1, 6)
+    ]
+    gw = FakeGateway(0.9)
+    a = await generate_answer(RetrievalResult("q", Understanding(), chunks, chunks, "test"), gateway=gw)
+    assert a.served_chunk_ids == [1, 2, 3, 4, 5]
+    assert all(f"end{i}" in gw.judged for i in a.served_chunk_ids)

@@ -101,6 +101,9 @@ async def check_groundedness(
 
     מודל שמתבקש לשפוט את הפלט של עצמו נוטה לאשר אותו. הניתוב למשימת
     judge בשער המודלים הוא מה שמונע את זה.
+
+    The judge gets the whole block the answer was written from. Cutting it makes
+    claims from the last chunks look unsupported. max_context_tokens bounds its size.
     """
     try:
         resp = await gateway.complete(
@@ -109,7 +112,7 @@ async def check_groundedness(
                 {
                     "role": "user",
                     "content": GROUNDEDNESS_PROMPT.format(
-                        context=context_block[:6000], answer=answer_text
+                        context=context_block, answer=answer_text
                     ),
                 }
             ],

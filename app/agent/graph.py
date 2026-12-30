@@ -250,6 +250,14 @@ def build_graph(conn: AsyncConnection, gateway: LLMGateway | None = None):
         if result is None or not result.candidates:
             if tool_results:
                 return _answer_from_tools(state, tool_results)
+            if state.get("intent") == "chitchat":
+                # Fixed text: nothing was retrieved, so the model has nothing to ground on.
+                return {
+                    "answer": _small_talk_reply(state["question"]),
+                    "refused": False,
+                    "citations": [],
+                    "stop_reason": "completed",
+                }
             return {
                 "answer": "לא מצאתי מידע מספק במסמכים המורשים לך כדי לענות על השאלה.",
                 "refused": True,
@@ -325,6 +333,16 @@ def build_graph(conn: AsyncConnection, gateway: LLMGateway | None = None):
 
 
 # ------------------------------------------------------------------ עזר
+def _small_talk_reply(question: str) -> str:
+    """Reply to a greeting. It invites a question, in case one was misclassified."""
+    if re.search(r"[א-ת]", question):
+        return "שלום! אני עונה על שאלות מתוך מסמכי הארגון שיש לך הרשאה לקרוא. מה השאלה?"
+    return (
+        "Hello! I answer questions from the company documents you are authorized to read. "
+        "What would you like to know?"
+    )
+
+
 def _render_tool_results(results: list[dict]) -> str:
     lines: list[str] = []
     for r in results:

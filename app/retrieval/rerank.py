@@ -41,6 +41,11 @@ def _load_cross_encoder():
     return _model
 
 
+def _sigmoid(logits):
+    """Map logits to [0,1] so the refusal threshold is interpretable."""
+    return logits.sigmoid()
+
+
 def _lexical_overlap_score(query: str, content: str) -> float:
     """Deterministic fallback score used when the real reranker is unavailable.
 
@@ -84,10 +89,11 @@ def rerank(
     try:
         model = _load_cross_encoder()
         pairs = [(query, c.content) for c in candidates]
-        raw = model.predict(pairs, show_progress_bar=False)
-        # Cross-encoder scores are logits; sigmoid maps them to [0,1] so the
-        # refusal threshold remains interpretable.
-        scores = [1 / (1 + math.exp(-float(s))) for s in raw]
+        # predict() applies the model's own default activation, which is already a
+        # sigmoid for bge-reranker. Request one explicitly and never add another:
+        # a second sigmoid lifts every score to 0.5 or more and disables refusal.
+        raw = model.predict(pairs, activation_fn=_sigmoid, show_progress_bar=False)
+        scores = [float(s) for s in raw]
         model_name = settings.reranker_model
     except Exception as exc:  # noqa: BLE001
         log.warning("reranker unavailable (%s) — using lexical fallback", exc)

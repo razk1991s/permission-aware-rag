@@ -16,6 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.config import settings
+from app.ingestion.embedder import embedding_model_name
 
 log = logging.getLogger(__name__)
 
@@ -82,6 +83,7 @@ _VECTOR_SQL = text(
     JOIN documents d ON d.id = c.document_id
     WHERE c.document_id IN (SELECT document_id FROM allowed)
       AND c.embedding IS NOT NULL
+      AND d.embedding_model = :embedding_model   -- never compare across vector spaces
       AND (:include_superseded OR d.status = 'active')
       AND (CAST(:domain AS text) IS NULL OR d.domain = :domain)
     ORDER BY c.embedding <=> CAST(:qvec AS vector)
@@ -215,6 +217,7 @@ async def vector_search(
         {
             "user_id": user_id,
             "qvec": vector_literal(query_vector),
+            "embedding_model": embedding_model_name(),
             "limit": limit or settings.retrieval_candidates,
             "domain": domain,
             "include_superseded": include_superseded,

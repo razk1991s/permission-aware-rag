@@ -28,11 +28,14 @@ from app.retrieval.search import (
 
 log = logging.getLogger(__name__)
 
+# The hint becomes a hard filter, so an unknown value would match no document.
+DOMAIN_HINTS = ("finance", "hr", "public")
+
 UNDERSTANDING_SCHEMA = {
     "type": "object",
     "properties": {
         "intent": {"type": "string", "enum": ["knowledge", "data", "hybrid", "chitchat"]},
-        "domain_hint": {"type": "string"},
+        "domain_hint": {"type": "string", "enum": ["", *DOMAIN_HINTS]},
         "expanded_queries": {"type": "array", "items": {"type": "string"}},
     },
     "required": ["intent", "expanded_queries"],
@@ -121,9 +124,10 @@ async def understand(
     seen: set[str] = set()
     unique = [q for q in queries if not (q.lower() in seen or seen.add(q.lower()))]
 
+    hint = data.get("domain_hint")
     return Understanding(
         intent=data.get("intent", "knowledge"),
-        domain_hint=(data.get("domain_hint") or None) or None,
+        domain_hint=hint if hint in DOMAIN_HINTS else None,
         queries=unique[: settings.max_expanded_queries + 1],
     )
 

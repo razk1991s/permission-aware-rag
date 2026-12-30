@@ -94,6 +94,19 @@ async def test_trace_records_retrieval_scores(client):
 
 
 @skip_no_db
+async def test_trace_records_its_own_tokens_and_every_served_chunk(client):
+    headers = await auth(client, "finance")
+    traces = []
+    for _ in range(2):
+        out = await ask(client, "finance", "מה נוהל הזיכויים?")
+        traces.append((await client.get(f"/traces/{out['trace_uuid']}", headers=headers)).json())
+        assert {c["chunk_id"] for c in out["citations"]} <= set(traces[-1]["final_context_ids"])
+    first, second = traces
+    assert first["prompt_tokens"] == second["prompt_tokens"] > 0
+    assert len(first["final_context_ids"]) > len(first["citations"])
+
+
+@skip_no_db
 async def test_user_cannot_read_another_users_trace(client):
     out = await ask(client, "finance", "מהי ריבית הפיגורים?")
     r = await client.get(f"/traces/{out['trace_uuid']}", headers=await auth(client, "hr"))

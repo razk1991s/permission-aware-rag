@@ -19,7 +19,7 @@ from sqlalchemy import text
 from app.agent.graph import build_graph
 from app.agent.state import new_state
 from app.core.deps import ConnDep, UserDep
-from app.llm.gateway import get_gateway
+from app.llm.gateway import get_gateway, summarize_calls, track_calls
 from app.retrieval.pipeline import retrieve
 
 log = logging.getLogger(__name__)
@@ -70,7 +70,8 @@ async def chat(body: ChatRequest, user: UserDep, conn: ConnDep) -> ChatResponse:
     )
 
     graph = build_graph(conn, get_gateway())
-    final = await graph.ainvoke(state)
+    with track_calls() as calls:
+        final = await graph.ainvoke(state)
     latency = int((time.perf_counter() - started) * 1000)
 
     retrieval = final.get("retrieval")
@@ -98,6 +99,7 @@ async def chat(body: ChatRequest, user: UserDep, conn: ConnDep) -> ChatResponse:
         state=final,
         retrieved=retrieved_debug,
         latency_ms=latency,
+        usage=summarize_calls(calls),
     )
 
     return ChatResponse(
@@ -156,9 +158,8 @@ async def raw_search(body: SearchRequest, user: UserDep, conn: ConnDep) -> dict:
 
 
 async def _save_trace(
-    conn, *, trace_uuid, user_id, session_id, state, retrieved, latency_ms
+    conn, *, trace_uuid, user_id, session_id, state, retrieved, latency_ms, usage
 ) -> None:
-    usage = get_gateway().usage()
     await conn.execute(
         text(
             """
@@ -185,7 +186,7 @@ async def _save_trace(
             "route": state.get("intent"),
             "tools": json.dumps(state.get("tool_results") or [], ensure_ascii=False, default=str),
             "retrieved": json.dumps(retrieved, ensure_ascii=False),
-            "context_ids": [c["chunk_id"] for c in (state.get("citations") or [])],
+            "context_ids": state.get("served_chunk_ids") or [],
             "answer": state.get("answer"),
             "citations": json.dumps(state.get("citations") or [], ensure_ascii=False),
             "groundedness": state.get("groundedness"),

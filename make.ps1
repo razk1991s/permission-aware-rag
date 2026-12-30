@@ -221,7 +221,7 @@ Usage:  .\make.ps1 <target>
         Write-Step 'מתקין תלויות'
         Invoke-Native $Py @('-m', 'pip', 'install', '-q', '--upgrade', 'pip') 'שדרוג pip'
         Invoke-Native $Py @('-m', 'pip', 'install', '-q', '-r', 'requirements.txt') 'התקנת תלויות'
-        Write-Note 'להטמעות אמיתיות:  .\.venv\Scripts\python -m pip install "sentence-transformers>=3.3.0"'
+        Write-Note 'להטמעות אמיתיות:  .\.venv\Scripts\python -m pip install "sentence-transformers>=4.0.0"'
     }
 
     'migrate' {

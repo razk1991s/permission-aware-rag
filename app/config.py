@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     judge_model: str = "qwen2.5:3b-instruct"
     llm_timeout_seconds: float = 120.0
     llm_max_concurrency: int = 2
+    # Prompt and answer together. Ollama silently drops the start of a longer prompt,
+    # so this must stay well above max_context_tokens.
+    llm_context_window: int = 8192
     daily_token_quota: int = 200_000
 
     # --- Embeddings ---

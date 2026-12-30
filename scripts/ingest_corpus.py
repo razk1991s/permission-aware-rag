@@ -23,7 +23,12 @@ from sqlalchemy import text  # noqa: E402
 
 from app.config import settings  # noqa: E402
 from app.db import dispose_engine, get_engine, run_migrations  # noqa: E402
-from app.ingestion.pipeline import DocumentMeta, build_chunks, ingest_file  # noqa: E402
+from app.ingestion.pipeline import (  # noqa: E402
+    DocumentMeta,
+    build_chunks,
+    ingest_file,
+    reembed_stale_documents,
+)
 
 ROLES = ["admin", "hr", "finance", "support", "employee"]
 
@@ -123,6 +128,13 @@ async def main() -> None:
         except Exception as exc:  # noqa: BLE001
             print(f"  ✗ {e['doc_id']:<12} שגיאה: {exc}")
             failed += 1
+
+    if not args.skip_embeddings:
+        # Documents skipped above may still hold vectors from another model.
+        async with engine.begin() as conn:
+            refreshed = await reembed_stale_documents(conn)
+        if refreshed:
+            print(f"\nהוטמעו מחדש {refreshed} מסמכים (הווקטורים היו חסרים או ממודל אחר)")
 
     print(f"\nנטענו {ok} · דילוגים {skipped} · כשלים {failed} · {total_chunks} צ'אנקים")
     if not args.skip_embeddings and ok:

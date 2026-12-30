@@ -15,6 +15,11 @@ class EmbeddingsDisabled(RuntimeError):
     pass
 
 
+def embedding_model_name() -> str:
+    """Identify the vector space in use. Vectors are comparable only within one."""
+    return "stub" if settings.embedding_provider == "stub" else settings.embedding_model
+
+
 def _load_model():
     """Load once; the first bge-m3 download is about 2.3 GB."""
     global _model
