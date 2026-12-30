@@ -34,7 +34,8 @@ async def search(conn) -> list[str]:
     uid = (await conn.execute(
         text("SELECT id FROM users WHERE email = 'yuval@meridian.local'"))).scalar_one()
     hits = await vector_search(conn, user_id=uid, query_vector=embed_query("זיכוי"), limit=200)
-    return [h.doc_id for h in hits]
+    # Sorted: chunks with equal scores come back in no fixed order.
+    return sorted(h.doc_id for h in hits)
 
 
 @pytest.mark.parametrize("model", ["BAAI/bge-m3", None])
