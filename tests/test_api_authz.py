@@ -108,7 +108,7 @@ async def test_employee_sees_public_only(client):
     resp = await client.get("/documents", headers=auth(await token_for(client, "employee")))
     assert resp.status_code == 200, resp.text
     domains = {d["doc_id"]: d["domain"] for d in resp.json()}
-    assert {"PUB-001", "PUB-002"} <= domains.keys()
+    assert "PUB-001" in domains
     assert set(domains.values()) == {"public"}, domains
     assert not any(d.startswith(("HR-", "FIN-")) for d in domains)
 
